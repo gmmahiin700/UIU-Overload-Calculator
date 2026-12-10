@@ -1,0 +1,15 @@
+UIU-Overload-Calculator/
+├── assets/
+│   └── uiu_logo.png          # Place your UIU logo PNG here
+├── src/
+│   ├── __init__.py
+│   ├── database.py           # SQLite storage, rates, faculty profiles & audit logs
+│   ├── calculation_engine.py # Overload & BDT remuneration logic
+│   ├── excel_parser.py       # Multi-department Excel ingestion & merging
+│   ├── export_manager.py     # Excel (.xlsx) & PDF (.pdf) report generator
+│   └── ui_main.py            # PySide6 UIU-themed desktop interface
+├── tests/
+│   └── test_engine.py        # Automated unit tests for load & payment rules
+├── main.py                   # Application entry point
+├── requirements.txt
+└── .gitignore
