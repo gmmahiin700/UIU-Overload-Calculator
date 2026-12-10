@@ -1,7 +1,7 @@
 import sys
 from pathlib import Path
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QPixmap, QFont
+from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QLabel, QPushButton, QComboBox, QCheckBox, QLineEdit, QTableWidget,
@@ -20,7 +20,7 @@ QMainWindow, QWidget {
     font-family: 'Segoe UI', Arial, sans-serif;
     font-size: 13px;
 }
-QFrame#TopBar {
+QWidget#TopBar {
     background-color: #1E293B;
     border-bottom: 4px solid #F37021;
 }
@@ -78,7 +78,7 @@ class MainWindow(QMainWindow):
         self.exporter = ExportManager(self.db)
 
         self.setWindowTitle("UIU CSE Faculty Overload & Remuneration Calculator")
-        self.resize(1280, 820)
+        self.resize(1300, 840)
         self.setStyleSheet(UIU_STYLESHEET)
 
         central = QWidget()
@@ -111,7 +111,6 @@ class MainWindow(QMainWindow):
         top_layout.addLayout(title_box)
         top_layout.addStretch()
 
-        # Semester Selector
         top_layout.addWidget(QLabel("<font color='white'><b>Semester:</b></font>"))
         self.sem_combo = QComboBox()
         self.sem_combo.setMinimumWidth(160)
@@ -125,7 +124,6 @@ class MainWindow(QMainWindow):
 
         root_layout.addWidget(top_bar)
 
-        # Main Tabs
         self.tabs = QTabWidget()
         root_layout.addWidget(self.tabs)
 
@@ -139,7 +137,6 @@ class MainWindow(QMainWindow):
         tab = QWidget()
         layout = QVBoxLayout(tab)
 
-        # Upload & Filter Bar
         upload_group = QGroupBox("1. Upload Department Schedules & Filter")
         ug_layout = QHBoxLayout(upload_group)
 
@@ -155,13 +152,12 @@ class MainWindow(QMainWindow):
         self.chk_mscse = QCheckBox("MSCSE")
         for chk in (self.chk_bscse, self.chk_bsds, self.chk_mscse):
             chk.setChecked(True)
-            chk.stateChanged.connect(self.refresh_faculty_dropdown)
+            chk.stateChanged.connect(self.refresh_all)
             ug_layout.addWidget(chk)
 
         ug_layout.addStretch()
         layout.addWidget(upload_group)
 
-        # Faculty Selector & Policy Configuration
         fac_group = QGroupBox("2. Individual Faculty Overload & Policy Controls")
         fg_layout = QVBoxLayout(fac_group)
 
@@ -201,7 +197,6 @@ class MainWindow(QMainWindow):
         sel_row.addWidget(save_prof_btn)
         fg_layout.addLayout(sel_row)
 
-        # Part-Time Rate & Manual Override Row
         rate_row = QHBoxLayout()
         rate_row.addWidget(QLabel("Part-Time UG Rate (BDT):"))
         self.pt_ug_spin = QDoubleSpinBox()
@@ -222,7 +217,6 @@ class MainWindow(QMainWindow):
         rate_row.addStretch()
         fg_layout.addLayout(rate_row)
 
-        # Course Table + Add/Drop/Delete Buttons
         btn_row = QHBoxLayout()
         add_sec_btn = QPushButton("+ Add Course Section")
         add_sec_btn.clicked.connect(self.add_section_dialog)
@@ -238,9 +232,9 @@ class MainWindow(QMainWindow):
         btn_row.addStretch()
         fg_layout.addLayout(btn_row)
 
-        self.fac_table = QTableWidget(0, 8)
+        self.fac_table = QTableWidget(0, 9)
         self.fac_table.setHorizontalHeaderLabels([
-            "ID", "Department", "Course Code", "Title", "Section", "Type", "Status", "Classification"
+            "ID", "Department", "Course Code", "Title", "Section", "Type", "Reg.", "Status", "Classification"
         ])
         self.fac_table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         fg_layout.addWidget(self.fac_table)
@@ -284,18 +278,39 @@ class MainWindow(QMainWindow):
     def _build_settings_tab(self):
         tab = QWidget()
         layout = QVBoxLayout(tab)
-        box = QGroupBox("System Credentials & Configurable Rates")
+        box = QGroupBox("Official Memo Metadata, Rates & 6-Signatory Footer")
         form = QFormLayout(box)
 
-        self.set_name = QLineEdit(self.db.get_setting("admin_name"))
-        self.set_desig = QLineEdit(self.db.get_setting("admin_designation"))
         self.set_lab_mult = QLineEdit(self.db.get_setting("lab_overload_multiplier"))
         self.set_grad_lec = QLineEdit(self.db.get_setting("grad_lecturer_rate"))
+        self.set_memo_ref = QLineEdit(self.db.get_setting("memo_ref", "UIU/CSE/Extra Load/2026-11/165"))
+        self.set_class_start = QLineEdit(self.db.get_setting("class_start_date", "Oct. 27, 2026"))
+        self.set_memo_date = QLineEdit(self.db.get_setting("memo_date", "November 22, 2026"))
 
-        form.addRow("Prepared By Name:", self.set_name)
-        form.addRow("Official Designation:", self.set_desig)
+        self.set_prep_name = QLineEdit(self.db.get_setting("sig_prepared_name"))
+        self.set_prep_title = QLineEdit(self.db.get_setting("sig_prepared_title"))
+        self.set_chk_name = QLineEdit(self.db.get_setting("sig_checked_name"))
+        self.set_chk_title = QLineEdit(self.db.get_setting("sig_checked_title"))
+        self.set_rec1_name = QLineEdit(self.db.get_setting("sig_rec1_name"))
+        self.set_rec1_title = QLineEdit(self.db.get_setting("sig_rec1_title"))
+        self.set_rec2_name = QLineEdit(self.db.get_setting("sig_rec2_name"))
+        self.set_rec2_title = QLineEdit(self.db.get_setting("sig_rec2_title"))
+        self.set_reg_name = QLineEdit(self.db.get_setting("sig_reg_name"))
+        self.set_reg_title = QLineEdit(self.db.get_setting("sig_reg_title"))
+        self.set_app_name = QLineEdit(self.db.get_setting("sig_app_name"))
+        self.set_app_title = QLineEdit(self.db.get_setting("sig_app_title"))
+
         form.addRow("Lab Overload Multiplier (e.g. 0.5):", self.set_lab_mult)
         form.addRow("Graduate Lecturer Rate (BDT):", self.set_grad_lec)
+        form.addRow("Office Note Ref No:", self.set_memo_ref)
+        form.addRow("Class Start Date Text:", self.set_class_start)
+        form.addRow("Office Note Date:", self.set_memo_date)
+        form.addRow("1. Prepared By (Name | Title):", self._pair(self.set_prep_name, self.set_prep_title))
+        form.addRow("2. Checked By (Name | Title):", self._pair(self.set_chk_name, self.set_chk_title))
+        form.addRow("3. Recommended By 1 (Head):", self._pair(self.set_rec1_name, self.set_rec1_title))
+        form.addRow("4. Recommended By 2 (Dean):", self._pair(self.set_rec2_name, self.set_rec2_title))
+        form.addRow("5. Registrar (Name | Title):", self._pair(self.set_reg_name, self.set_reg_title))
+        form.addRow("6. Approved By (VC):", self._pair(self.set_app_name, self.set_app_title))
 
         save_btn = QPushButton("Save Settings")
         save_btn.clicked.connect(self.save_system_settings)
@@ -303,9 +318,17 @@ class MainWindow(QMainWindow):
 
         layout.addWidget(box)
         layout.addStretch()
-        self.tabs.addTab(tab, "Settings & Credentials")
+        self.tabs.addTab(tab, "Settings & Footer Signatories")
 
-    # --- Controller Methods ---
+    @staticmethod
+    def _pair(w1, w2):
+        w = QWidget()
+        h = QHBoxLayout(w)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.addWidget(w1)
+        h.addWidget(w2)
+        return w
+
     def load_semesters(self):
         self.sem_combo.blockSignals(True)
         self.sem_combo.clear()
@@ -403,7 +426,10 @@ class MainWindow(QMainWindow):
         all_secs = res.normal_sections + res.ug_overload_sections + res.grad_overload_sections + res.dropped_sections
         self.fac_table.setRowCount(len(all_secs))
         for r_idx, s in enumerate(all_secs):
-            vals = [str(s.id), s.department, s.course_code, s.course_title, s.section, s.course_type, s.status, s.classification]
+            vals = [
+                str(s.id), s.department, s.course_code, s.course_title,
+                s.section, s.course_type, str(s.reg_count), s.status, s.classification
+            ]
             for c_idx, v in enumerate(vals):
                 self.fac_table.setItem(r_idx, c_idx, QTableWidgetItem(v))
 
@@ -496,7 +522,7 @@ class MainWindow(QMainWindow):
         if row < 0:
             return
         sec_id = int(self.fac_table.item(row, 0).text())
-        curr_status = self.fac_table.item(row, 6).text()
+        curr_status = self.fac_table.item(row, 7).text()
         new_status = "Dropped" if curr_status == "Active" else "Active"
         with self.db.connect() as conn:
             conn.execute("UPDATE assignments SET status = ? WHERE id = ?", (new_status, sec_id))
@@ -580,11 +606,36 @@ class MainWindow(QMainWindow):
             QMessageBox.information(self, "Saved", f"PDF saved to:\n{path}")
 
     def save_system_settings(self):
-        self.db.set_setting("admin_name", self.set_name.text().strip())
-        self.db.set_setting("admin_designation", self.set_desig.text().strip())
-        self.db.set_setting("lab_overload_multiplier", self.set_lab_mult.text().strip())
-        self.db.set_setting("grad_lecturer_rate", self.set_grad_lec.text().strip())
-        QMessageBox.information(self, "Saved", "System credentials and rates updated.")
+        updates = {
+            "lab_overload_multiplier": self.set_lab_mult.text().strip(),
+            "grad_lecturer_rate": self.set_grad_lec.text().strip(),
+            "memo_ref": self.set_memo_ref.text().strip(),
+            "class_start_date": self.set_class_start.text().strip(),
+            "memo_date": self.set_memo_date.text().strip(),
+            "sig_prepared_name": self.set_prep_name.text().strip(),
+            "sig_prepared_title": self.set_prep_title.text().strip(),
+            "sig_checked_name": self.set_chk_name.text().strip(),
+            "sig_checked_title": self.set_chk_title.text().strip(),
+            "sig_rec1_name": self.set_rec1_name.text().strip(),
+            "sig_rec1_title": self.set_rec1_title.text().strip(),
+            "sig_rec2_name": self.set_rec2_name.text().strip(),
+            "sig_rec2_title": self.set_rec2_title.text().strip(),
+            "sig_reg_name": self.set_reg_name.text().strip(),
+            "sig_reg_title": self.set_reg_title.text().strip(),
+            "sig_app_name": self.set_app_name.text().strip(),
+            "sig_app_title": self.set_app_title.text().strip(),
+        }
+        for k, v in updates.items():
+            self.db.set_setting(k, v)
+
+        sem_id = self.current_semester_id()
+        if sem_id:
+            with self.db.connect() as conn:
+                conn.execute(
+                    "UPDATE semesters SET memo_ref = ?, class_start_date = ?, memo_date = ? WHERE id = ?",
+                    (updates["memo_ref"], updates["class_start_date"], updates["memo_date"], sem_id)
+                )
+        QMessageBox.information(self, "Saved", "Official memo details, rates, and footer signatories updated.")
         self.refresh_all()
 
 

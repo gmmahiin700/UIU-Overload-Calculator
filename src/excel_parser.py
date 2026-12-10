@@ -6,98 +6,103 @@ class RoutineExcelParser:
     def __init__(self, db: DatabaseManager):
         self.db = db
 
-    @staticmethod
-    def _normalize_col(col_name: str) -> str:
-        return str(col_name).strip().lower().replace("_", " ")
-
-    def import_department_excel(self, file_path: str, semester_name: str, department: str) -> int:
+    def import_department_excel(self, file_path: str, semester_name: str, default_department: str) -> int:
         """
-        Reads a department Excel routine (BSCSE, BSDS, or MSCSE) and merges courses
-        by Faculty Initials into SQLite.
+        Parses UIU UCAM ClassRoutine Excel files.
+        Extracts Teacher1, Teacher2, and Teacher3 assignments, detects (Dropped) sections,
+        and merges courses across BSCSE, BSDS, and MSCSE by faculty initial.
         """
         df = pd.read_excel(file_path)
-        df.columns = [self._normalize_col(c) for c in df.columns]
+        df.columns = [str(c).strip() for c in df.columns]
 
-        # Flexible column mapping for UIU routine spreadsheets
-        col_map = {
-            "initial": next((c for c in df.columns if "initial" in c or "short" in c), None),
-            "name": next((c for c in df.columns if "faculty" in c and "initial" not in c or "teacher" in c or "name" in c), None),
-            "code": next((c for c in df.columns if "code" in c or "course" in c and "title" not in c), None),
-            "title": next((c for c in df.columns if "title" in c), None),
-            "section": next((c for c in df.columns if "sec" in c), None),
-            "credit": next((c for c in df.columns if "cred" in c or "cr" == c), None),
-            "type": next((c for c in df.columns if "type" in c), None),
-        }
-
-        if not col_map["code"] or not col_map["section"]:
-            raise ValueError("Excel must contain at least Course Code and Section columns.")
+        required = {"FormalCode", "SectionName"}
+        if not required.issubset(set(df.columns)):
+            raise ValueError(
+                f"Invalid UCAM routine format. Missing required columns: {required - set(df.columns)}"
+            )
 
         semester_id = self.db.get_or_create_semester(semester_name)
-        dept_clean = department.strip().upper()
+        fallback_dept = default_department.strip().upper()
         inserted_count = 0
 
         with self.db.connect() as conn:
-            # Clear previous import for this exact semester + department so re-uploads stay clean
             conn.execute(
                 "DELETE FROM assignments WHERE semester_id = ? AND department = ?",
-                (semester_id, dept_clean),
+                (semester_id, fallback_dept),
             )
 
             for _, row in df.iterrows():
-                code = str(row.get(col_map["code"], "")).strip()
-                section = str(row.get(col_map["section"], "")).strip()
-                if not code or code.lower() == "nan" or not section or section.lower() == "nan":
+                code = str(row.get("FormalCode", "")).strip()
+                raw_sec = str(row.get("SectionName", "")).strip()
+                if not code or code.lower() == "nan" or not raw_sec or raw_sec.lower() == "nan":
                     continue
 
-                raw_name = str(row.get(col_map["name"], "")).strip() if col_map["name"] else ""
-                raw_init = str(row.get(col_map["initial"], "")).strip().upper() if col_map["initial"] else ""
+                row_prog = str(row.get("Program", "")).strip().upper()
+                dept = row_prog if row_prog in {"BSCSE", "BSDS", "MSCSE"} else fallback_dept
 
-                if raw_name.lower() == "nan":
-                    raw_name = ""
-                if raw_init.lower() == "nan":
-                    raw_init = ""
+                status = "Dropped" if "drop" in raw_sec.lower() else "Active"
+                clean_sec = raw_sec.replace("(Dropped)", "").replace("(dropped)", "").strip()
 
-                # Fallback if spreadsheet only has Name or only Initials
-                if not raw_init and raw_name:
-                    raw_init = "".join([part[0] for part in raw_name.split() if part]).upper()
-                if not raw_name and raw_init:
-                    raw_name = raw_init
-                if not raw_init:
-                    continue
-
-                title = str(row.get(col_map["title"], "")).strip() if col_map["title"] else ""
+                title = str(row.get("Title", "")).strip()
                 if title.lower() == "nan":
                     title = ""
 
                 credits = 3.0
-                if col_map["credit"] and pd.notna(row.get(col_map["credit"])):
+                if pd.notna(row.get("Credits")):
                     try:
-                        credits = float(row.get(col_map["credit"]))
+                        credits = float(row.get("Credits"))
                     except ValueError:
                         credits = 3.0
 
-                # Auto-detect Theory vs Lab
-                c_type = "Theory"
-                if col_map["type"] and pd.notna(row.get(col_map["type"])):
-                    val = str(row.get(col_map["type"])).strip().lower()
-                    if "lab" in val or "sessional" in val:
-                        c_type = "Lab"
-                elif "lab" in title.lower() or "sessional" in title.lower() or credits <= 1.5:
-                    c_type = "Lab"
+                reg_count = 0
+                if pd.notna(row.get("RegCount")):
+                    try:
+                        reg_count = int(float(row.get("RegCount")))
+                    except ValueError:
+                        reg_count = 0
 
-                # Upsert faculty profile (preserves existing designation/PhD/custom load settings)
-                conn.execute("""
-                    INSERT INTO faculty_profiles (initial, full_name)
-                    VALUES (?, ?)
-                    ON CONFLICT(initial) DO UPDATE SET
-                        full_name = CASE WHEN excluded.full_name != excluded.initial THEN excluded.full_name ELSE faculty_profiles.full_name END
-                """, (raw_init, raw_name))
+                template_str = str(row.get("GradeSheetTemplate", "")).lower()
+                if "lab" in template_str or "lab" in title.lower() or "sessional" in title.lower() or credits <= 1.5:
+                    course_type = "Lab"
+                else:
+                    course_type = "Theory"
 
-                conn.execute("""
-                    INSERT INTO assignments
-                    (semester_id, faculty_initial, department, course_code, course_title, section, course_type, credits, status)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Active')
-                """, (semester_id, raw_init, dept_clean, code, title, section, c_type, credits))
-                inserted_count += 1
+                teacher_slots = [
+                    ("Teacher1", "Teacher1FullName"),
+                    ("Teacher2", "Teacher2FullName"),
+                    ("Teacher3", "Teacher3FullName"),
+                ]
+
+                for init_col, name_col in teacher_slots:
+                    if init_col not in df.columns:
+                        continue
+                    t_init = str(row.get(init_col, "")).strip()
+                    t_name = str(row.get(name_col, "")).strip() if name_col in df.columns else ""
+
+                    if not t_init or t_init.lower() in {"nan", "none", "-", "tba"}:
+                        continue
+                    if t_name.lower() in {"nan", "none", "-"}:
+                        t_name = t_init
+
+                    conn.execute("""
+                        INSERT INTO faculty_profiles (initial, full_name)
+                        VALUES (?, ?)
+                        ON CONFLICT(initial) DO UPDATE SET
+                            full_name = CASE
+                                WHEN excluded.full_name != excluded.initial THEN excluded.full_name
+                                ELSE faculty_profiles.full_name
+                            END
+                    """, (t_init, t_name))
+
+                    conn.execute("""
+                        INSERT INTO assignments
+                        (semester_id, faculty_initial, department, course_code, course_title,
+                         section, course_type, credits, reg_count, status)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """, (
+                        semester_id, t_init, dept, code, title,
+                        clean_sec, course_type, credits, reg_count, status
+                    ))
+                    inserted_count += 1
 
         return inserted_count

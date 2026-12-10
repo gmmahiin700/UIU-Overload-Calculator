@@ -1,4 +1,4 @@
-import os
+from contextlib import contextmanager
 import sqlite3
 from pathlib import Path
 from typing import Optional
@@ -16,11 +16,16 @@ class DatabaseManager:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self.init_db()
 
-    def connect(self) -> sqlite3.Connection:
+    @contextmanager
+    def connect(self):
         conn = sqlite3.connect(str(self.db_path))
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA foreign_keys = ON;")
-        return conn
+        try:
+            with conn:
+                yield conn
+        finally:
+            conn.close()
 
     def init_db(self):
         with self.connect() as conn:
@@ -33,6 +38,9 @@ class DatabaseManager:
                 CREATE TABLE IF NOT EXISTS semesters (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     name TEXT UNIQUE NOT NULL,
+                    class_start_date TEXT DEFAULT 'Oct. 27, 2026',
+                    memo_date TEXT DEFAULT 'November 22, 2026',
+                    memo_ref TEXT DEFAULT 'UIU/CSE/Extra Load/2026-11/165',
                     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                 );
 
@@ -40,19 +48,19 @@ class DatabaseManager:
                     initial TEXT PRIMARY KEY,
                     full_name TEXT NOT NULL,
                     designation TEXT DEFAULT '',
-                    employment_type TEXT DEFAULT 'Full-Time', -- 'Full-Time' or 'Part-Time'
-                    has_phd INTEGER DEFAULT 0,               -- 0 = No, 1 = Yes
-                    custom_normal_theory REAL DEFAULT NULL,  -- Admin override (NULL = default 3.0)
+                    employment_type TEXT DEFAULT 'Full-Time',
+                    has_phd INTEGER DEFAULT 0,
+                    custom_normal_theory REAL DEFAULT NULL,
                     custom_normal_lab REAL DEFAULT NULL,
                     custom_note TEXT DEFAULT ''
                 );
 
                 CREATE TABLE IF NOT EXISTS rate_table (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    academic_level TEXT NOT NULL,    -- 'UG' or 'GRAD'
-                    employment_type TEXT NOT NULL,   -- 'Full-Time' or 'Part-Time'
+                    academic_level TEXT NOT NULL,
+                    employment_type TEXT NOT NULL,
                     designation TEXT NOT NULL,
-                    has_phd INTEGER NOT NULL,        -- 0 or 1
+                    has_phd INTEGER NOT NULL,
                     min_rate REAL NOT NULL,
                     max_rate REAL NOT NULL,
                     UNIQUE(academic_level, employment_type, designation, has_phd)
@@ -62,13 +70,14 @@ class DatabaseManager:
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     semester_id INTEGER NOT NULL,
                     faculty_initial TEXT NOT NULL,
-                    department TEXT NOT NULL,        -- 'BSCSE', 'BSDS', 'MSCSE'
+                    department TEXT NOT NULL,
                     course_code TEXT NOT NULL,
                     course_title TEXT DEFAULT '',
                     section TEXT NOT NULL,
-                    course_type TEXT NOT NULL,       -- 'Theory' or 'Lab'
+                    course_type TEXT NOT NULL,
                     credits REAL DEFAULT 3.0,
-                    status TEXT DEFAULT 'Active',    -- 'Active' or 'Dropped'
+                    reg_count INTEGER DEFAULT 0,
+                    status TEXT DEFAULT 'Active',
                     FOREIGN KEY (semester_id) REFERENCES semesters(id) ON DELETE CASCADE,
                     FOREIGN KEY (faculty_initial) REFERENCES faculty_profiles(initial)
                 );
@@ -91,16 +100,28 @@ class DatabaseManager:
 
     def _seed_defaults(self, conn: sqlite3.Connection):
         default_settings = {
+            "institution": "United International University",
+            "department_office": "Office of the Head, CSE Dept.",
+            "lab_overload_multiplier": "0.5",
+            "grad_lecturer_rate": "0.0",
             "admin_name": "Golam Mostofa Mahin",
             "admin_designation": "Assistant Executive, Program Office, CSE",
-            "institution": "United International University (UIU)",
-            "lab_overload_multiplier": "0.5",  # Configurable: Lab rate as fraction of Theory rate (or set fixed)
-            "grad_lecturer_rate": "0.0",       # Must be configured before paying Grad Lecturers
+            "sig_prepared_name": "Golam Mostofa Mahin",
+            "sig_prepared_title": "Assistant Executive, Program Office, CSE",
+            "sig_checked_name": "Mir Mohammad Monir",
+            "sig_checked_title": "Joint Registrar, CSE",
+            "sig_rec1_name": "Dr. Suman Ahmmed",
+            "sig_rec1_title": "Head, Dept. of CSE",
+            "sig_rec2_name": "Dr. Hasan Sarwar",
+            "sig_rec2_title": "Dean, SoSE",
+            "sig_reg_name": "Dr. Md. Zulfiqur Rahman",
+            "sig_reg_title": "Registrar",
+            "sig_app_name": "Dr. Md. Abul Kashem Mia",
+            "sig_app_title": "Vice Chancellor",
         }
         for k, v in default_settings.items():
             conn.execute("INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)", (k, v))
 
-        # Exact BDT Remuneration Rates
         rates = [
             # UG Full-Time
             ("UG", "Full-Time", "Lecturer", 0, 57750, 57750),

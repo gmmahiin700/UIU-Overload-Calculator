@@ -14,16 +14,15 @@ def test_ug_and_grad_priority_rules():
                 INSERT INTO faculty_profiles (initial, full_name, designation, employment_type, has_phd)
                 VALUES ('ABC', 'Dr. Test Faculty', 'Assistant Professor', 'Full-Time', 1)
             """)
-            # 2 BSCSE + 1 BSDS + 1 MSCSE
             sections = [
-                (sem_id, "ABC", "BSCSE", "CSE 1111", "A", "Theory"),
-                (sem_id, "ABC", "BSCSE", "CSE 2215", "B", "Theory"),
-                (sem_id, "ABC", "BSDS", "DS 1101", "A", "Theory"),
-                (sem_id, "ABC", "MSCSE", "CSE 6101", "A", "Theory"),
+                (sem_id, "ABC", "BSCSE", "CSE 1111", "A", "Theory", 3.0, 40),
+                (sem_id, "ABC", "BSCSE", "CSE 2215", "B", "Theory", 3.0, 38),
+                (sem_id, "ABC", "BSDS", "DS 1101", "A", "Theory", 3.0, 35),
+                (sem_id, "ABC", "MSCSE", "CSE 6101", "A", "Theory", 3.0, 25),
             ]
             conn.executemany("""
-                INSERT INTO assignments (semester_id, faculty_initial, department, course_code, section, course_type)
-                VALUES (?, ?, ?, ?, ?, ?)
+                INSERT INTO assignments (semester_id, faculty_initial, department, course_code, section, course_type, credits, reg_count)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             """, sections)
 
         res = engine.calculate_faculty(sem_id, "ABC")
